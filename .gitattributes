@@ -4,6 +4,9 @@
 # Avoid Windows line breaks in shell scripts (bound to fail)
 *.sh text eol=lf
 
+# Generated Conan profiles must stay LF so dockergen --check matches on Linux CI
+packages/conan/settings/profiles/* text eol=lf
+
 # Tell GitHub that these files are automatically generated
 ci-*/Dockerfile linguist-generated
 ci-*/README.md  linguist-generated

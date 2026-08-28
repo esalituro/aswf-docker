@@ -195,6 +195,15 @@ def get_group_info(build_info, ci_image_type, groups, versions, full_name, targe
     is_flag=True,
     help="Do not use Conan remote, resolve exclusively in the cache",
 )
+@click.option(
+    "--target-os",
+    type=click.Choice(
+        (constants.TARGET_OS_LINUX, constants.TARGET_OS_WINDOWS),
+        case_sensitive=False,
+    ),
+    default=constants.TARGET_OS_LINUX,
+    help="Docker engine OS to target. Windows requires Windows containers, not WSL.",
+)
 @pass_build_info
 def build(
     build_info,
@@ -208,8 +217,10 @@ def build(
     progress,
     build_missing,
     no_remote,
+    target_os,
 ):
     """Builds a Conan package or ci-image Docker image."""
+    build_info.target_os = target_os.lower()
     if push == "YES":
         pushb = True
     elif push == "AUTO":
@@ -455,12 +466,24 @@ def dockergen(context, image_name, check, verbose):
             else:
                 click.secho(f"{path} is up to date", fg="green")
         for version_key in aswf_dockergen.conan_profile_version_keys(index.Index()):
-            path, ok = aswf_dockergen.ConanProfileGen(version_key).check()
-            if not ok:
-                click.secho(f"{path} is not up to date!", fg="red")
-                context.exit(1)
-            else:
-                click.secho(f"{path} is up to date", fg="green")
+            for target_os in (
+                constants.TARGET_OS_LINUX,
+                constants.TARGET_OS_WINDOWS,
+            ):
+                gen = aswf_dockergen.ConanProfileGen(version_key, target_os=target_os)
+                if (
+                    target_os == constants.TARGET_OS_WINDOWS
+                    and not aswf_dockergen.should_generate_windows_profile(
+                        gen.version_info
+                    )
+                ):
+                    continue
+                path, ok = gen.check()
+                if not ok:
+                    click.secho(f"{path} is not up to date!", fg="red")
+                    context.exit(1)
+                else:
+                    click.secho(f"{path} is up to date", fg="green")
     else:
         for image in imgs:
             path = aswf_dockergen.DockerGen(image).generate_dockerfile()
@@ -468,8 +491,20 @@ def dockergen(context, image_name, check, verbose):
             path = aswf_dockergen.DockerGen(image).generate_readme()
             click.echo(f"Generated {path}")
         for version_key in aswf_dockergen.conan_profile_version_keys(index.Index()):
-            path = aswf_dockergen.ConanProfileGen(version_key).generate()
-            click.echo(f"Generated {path}")
+            for target_os in (
+                constants.TARGET_OS_LINUX,
+                constants.TARGET_OS_WINDOWS,
+            ):
+                gen = aswf_dockergen.ConanProfileGen(version_key, target_os=target_os)
+                if (
+                    target_os == constants.TARGET_OS_WINDOWS
+                    and not aswf_dockergen.should_generate_windows_profile(
+                        gen.version_info
+                    )
+                ):
+                    continue
+                path = gen.generate()
+                click.echo(f"Generated {path}")
 
 
 @cli.command()

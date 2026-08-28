@@ -16,6 +16,16 @@ from aswfdocker import utils, index, constants
 logger = logging.getLogger(__name__)
 
 
+def should_generate_windows_profile(version_info) -> bool:
+    """Windows profiles need an MSVC version; older VFX years do not define one."""
+    return bool(version_info.all_package_versions.get("ASWF_MSVC_VERSION"))
+
+
+def _same_text(left: str, right: str) -> bool:
+    """Compare generated text ignoring Windows vs Unix newlines."""
+    return left.replace("\r\n", "\n") == right.replace("\r\n", "\n")
+
+
 def conan_profile_version_keys(idx: index.Index) -> typing.List[str]:
     """Return version keys for which Conan profiles should be generated.
 
@@ -64,9 +74,10 @@ class ConanProfileGen:
         keep_trailing_newline=True,
     )
 
-    def __init__(self, version_key: str):
+    def __init__(self, version_key: str, target_os: str = constants.TARGET_OS_LINUX):
         self._idx = index.Index()
         self.version_info = self._idx.version_info(version_key)
+        self.target_os = target_os
 
     def _template_context(self) -> typing.Dict[str, typing.Any]:
         # Resolve OS-distro–specific package versions (bison, flex, etc.) from
@@ -94,17 +105,26 @@ class ConanProfileGen:
             "conan_profile": self.version_info.conan_profile,
             "ci_common_version": ci_common_version,
             "clang_versions": clang_versions,
+            "target_os": self.target_os,
         }
 
     def _output_path(self) -> str:
+        profile = self.version_info.conan_profile
+        if self.target_os == constants.TARGET_OS_WINDOWS:
+            profile = constants.conan_profile_name(profile, constants.TARGET_OS_WINDOWS)
         return os.path.join(
             utils.get_git_top_level(),
             "packages/conan/settings/profiles",
-            self.version_info.conan_profile,
+            profile,
         )
 
     def _template_name(self) -> str:
-        if self.version_info.conan_profile.startswith("ci_common"):
+        is_common = self.version_info.conan_profile.startswith("ci_common")
+        if self.target_os == constants.TARGET_OS_WINDOWS:
+            if is_common:
+                return "conan-profile-ci-common-windows.jinja2"
+            return "conan-profile-vfx-windows.jinja2"
+        if is_common:
             return "conan-profile-ci-common.jinja2"
         return "conan-profile-vfx.jinja2"
 
@@ -115,7 +135,7 @@ class ConanProfileGen:
     def generate(self) -> str:
         """Render template and write the profile file; return its path."""
         path, content = self._render()
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
         return path
 
@@ -123,7 +143,7 @@ class ConanProfileGen:
         """Return (path, True) if the on-disk file matches the rendered output."""
         path, content = self._render()
         with open(path, encoding="utf-8") as f:
-            return path, f.read() == content
+            return path, _same_text(f.read(), content)
 
 
 class DockerGen:
@@ -157,13 +177,13 @@ class DockerGen:
         return self._render_template("ci-image-readme.jinja2", "README.md")
 
     def _generate(self, path, content):
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
         return path
 
     def _check(self, path, content):
         with open(path, encoding="utf-8") as f:
-            ok = f.read() == content
+            ok = _same_text(f.read(), content)
         return path, ok
 
     def generate_dockerfile(self):

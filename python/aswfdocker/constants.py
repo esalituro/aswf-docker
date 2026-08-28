@@ -37,4 +37,46 @@ IMAGE_NAME_REGEX = r"(refs/tags/)?(?P<org>[a-z]+)/ci-(?P<package>package\-)?(?P<
 
 ALL = "all"
 
+TARGET_OS_LINUX = "linux"
+TARGET_OS_WINDOWS = "windows"
+
 ASWF_CONAN_HOME = "/opt/conan_home"
+ASWF_CONAN_HOME_WINDOWS = "C:/conan_home"
+
+LINUX_CONAN_DOCKER_TARGET = "ci-baseos-gl-conan"
+WINDOWS_CONAN_DOCKER_TARGET = "ci-windows-conan"
+WINDOWS_PACKAGE_DOCKERFILE = "packages/windows/Dockerfile"
+
+# Do not compile these from source on Windows (prebuilt toolchains exist, or
+# they are a later / separate effort). Package ids still differ by os/compiler.
+WINDOWS_SKIP_SOURCE_PACKAGES = frozenset({"clang", "cpython"})
+WINDOWS_HEAVY_STACK_PACKAGES = frozenset(
+    {
+        "qt",
+        "pyside",
+        "openusd",
+        "osl",
+        "openvdb",
+        "moonray",
+        "openrv",
+    }
+)
+WINDOWS_SKIP_PACKAGES = WINDOWS_SKIP_SOURCE_PACKAGES | WINDOWS_HEAVY_STACK_PACKAGES
+
+
+def conan_home(target_os: str) -> str:
+    if target_os == TARGET_OS_WINDOWS:
+        return ASWF_CONAN_HOME_WINDOWS
+    return ASWF_CONAN_HOME
+
+
+def conan_docker_target(target_os: str) -> str:
+    if target_os == TARGET_OS_WINDOWS:
+        return WINDOWS_CONAN_DOCKER_TARGET
+    return LINUX_CONAN_DOCKER_TARGET
+
+
+def conan_profile_name(channel: str, target_os: str) -> str:
+    if target_os == TARGET_OS_WINDOWS:
+        return f"{channel}_windows"
+    return channel

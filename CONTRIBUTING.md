@@ -119,6 +119,13 @@ docker buildx use default
 
 to switch back to using the `docker` driver.
 
+Native Windows Conan packages need the **Windows** Docker engine (Docker
+Desktop in Windows-container mode), not WSL Linux containers. Use
+`aswfdocker build --target-os windows` for those images; Linux CI stays
+on the default `--target-os linux`. Visual Studio versions live in
+`versions.yaml` as `ASWF_MSVC_VERSION`. Do not compile clang or CPython
+from source on Windows. See [packages/windows/README.md](packages/windows/README.md).
+
 ### Repository Structure and Commit Policy
 
 The aswf-docker repository uses a simple branching and merging strategy.

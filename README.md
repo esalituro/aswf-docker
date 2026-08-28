@@ -228,7 +228,24 @@ aswfdocker build --ci-image-type aswftesting/ci-openexr:2026
 
 ### Windows Considerations
 
-Native Windows support is our goal, but due to limited resources, active development is intermittent. In the meantime, our existing build workflows work under WSL.
+Native Windows support is our goal, but due to limited resources, active development is intermittent.
+
+There are two different Docker products on a Windows machine:
+
+- **Linux containers** (WSL 2 or Docker Desktop in Linux mode) build the existing Rocky/CUDA images and Linux Conan packages. That is what the steps below describe.
+- **Windows containers** (Docker Desktop in Windows-container mode) are required to produce native Windows binaries. WSL cannot run those images. See [packages/windows/README.md](packages/windows/README.md).
+
+Do not compile clang or CPython from source on Windows; use MSVC and a toolchain Python for Conan, with VFX Python as a later package. Visual Studio versions live in `versions.yaml` (`ASWF_MSVC_VERSION`). Qt, PySide, OpenUSD, OSL, OpenVDB, and CUDA Windows builds are out of scope for this first effort.
+
+To dry-run a native Windows cmake/ninja package build (no Windows engine required for `--dry-run`):
+
+```bash
+aswfdocker --verbose build --target-os windows --ci-image-type PACKAGE --group common-1 --version 7 --target cmake --target ninja --dry-run
+```
+
+On a Windows-container host, drop `--dry-run`. Linux CI stays on `--target-os linux` (the default).
+
+#### Linux containers via WSL
 
 1. Download and install [WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install)
     * Tested on a Windows mini server with an AMD Ryzen 7 6800U (8 cores / 16 logical processors) and 32GB of memory.

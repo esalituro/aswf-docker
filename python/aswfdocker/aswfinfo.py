@@ -16,12 +16,14 @@ class ASWFInfo:
         source_branch: str = "",
         aswf_version: str = "",
         repo_root: str = "",
+        target_os: str = constants.TARGET_OS_LINUX,
     ):
         self.aswf_version = aswf_version
         self.repo_uri = repo_uri
         self.source_branch = source_branch
         self.docker_org = utils.get_docker_org(repo_uri, source_branch)
         self.repo_root = repo_root
+        self.target_os = target_os
         if self.docker_org == constants.FAKE_DOCKER_ORG:
             self.package_org = constants.TESTING_DOCKER_ORG
         else:

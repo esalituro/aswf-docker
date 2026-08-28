@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+# 2026-08-27
+
+- All releases
+  - add optional native Windows Conan 2 package builds ([issue #70](https://github.com/AcademySoftwareFoundation/aswf-docker/issues/70))
+    - `aswfdocker build --target-os windows` uses Server Core LTSC 2022 + VS 2022 MSVC
+    - generated `*_windows` Conan profiles (`os=Windows`, `compiler=msvc`); Linux profiles unchanged
+    - first slice is cmake/ninja plus Windows-viable common/VFX recipes; clang-from-source, CPython-from-source, Qt/PySide/USD/OSL/OpenVDB/CUDA are skipped
+    - Linux CI stays `--target-os linux`; Windows containers require the Windows Docker engine, not WSL
+
 # 2026-08-04
 
 - All releases

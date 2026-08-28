@@ -94,6 +94,92 @@ class TestBuilder(unittest.TestCase):
             baked["target"]["ci-package-opentimelineio-2019"]["dockerfile"],
             "packages/common/Dockerfile",
         )
+        self.assertEqual(
+            baked["target"]["ci-package-opentimelineio-2019"]["args"][
+                "ASWF_CONAN_PROFILE"
+            ],
+            "vfx2019",
+        )
+
+    def test_package_cmake_windows_dict(self):
+        self.build_info.target_os = constants.TARGET_OS_WINDOWS
+        b = builder.Builder(
+            self.build_info,
+            groupinfo.GroupInfo(
+                names=["common-1"],
+                versions=["7"],
+                type_=constants.ImageType.PACKAGE,
+                targets=["cmake"],
+            ),
+        )
+        baked = b.make_bake_dict(False, False)
+        target = baked["target"]["ci-package-cmake-7"]
+        self.assertEqual(target["dockerfile"], constants.WINDOWS_PACKAGE_DOCKERFILE)
+        self.assertTrue(
+            all("ci-windows-conan" in tag for tag in target["tags"]),
+            msg=target["tags"],
+        )
+        self.assertEqual(target["args"]["ASWF_CONAN_HOME"], "C:/conan_home")
+        self.assertEqual(target["args"]["ASWF_CONAN_CHANNEL"], "ci_common7")
+        self.assertEqual(target["args"]["ASWF_CONAN_PROFILE"], "ci_common7_windows")
+        self.assertEqual(target["args"]["ASWF_MSVC_VERSION"], "193")
+
+    def test_package_ninja_and_openssl_windows_dict(self):
+        self.build_info.target_os = constants.TARGET_OS_WINDOWS
+        ninja = builder.Builder(
+            self.build_info,
+            groupinfo.GroupInfo(
+                names=["common-1"],
+                versions=["7"],
+                type_=constants.ImageType.PACKAGE,
+                targets=["ninja"],
+            ),
+        ).make_bake_dict(False, False)["target"]["ci-package-ninja-7"]
+        self.assertEqual(ninja["dockerfile"], constants.WINDOWS_PACKAGE_DOCKERFILE)
+        self.assertEqual(ninja["args"]["ASWF_CONAN_PROFILE"], "ci_common7_windows")
+
+        openssl = builder.Builder(
+            self.build_info,
+            groupinfo.GroupInfo(
+                names=["common-wrappers"],
+                versions=["7"],
+                type_=constants.ImageType.PACKAGE,
+                targets=["openssl"],
+            ),
+        ).make_bake_dict(False, False)["target"]["ci-package-openssl-7"]
+        self.assertEqual(openssl["dockerfile"], constants.WINDOWS_PACKAGE_DOCKERFILE)
+        self.assertEqual(openssl["args"]["ASWF_PKG_NAME"], "openssl")
+
+    def test_package_zlib_windows_dict(self):
+        self.build_info.target_os = constants.TARGET_OS_WINDOWS
+        zlib = builder.Builder(
+            self.build_info,
+            groupinfo.GroupInfo(
+                names=["base1-1"],
+                versions=["2026"],
+                type_=constants.ImageType.PACKAGE,
+                targets=["zlib"],
+            ),
+        ).make_bake_dict(False, False)["target"]["ci-package-zlib-2026"]
+        self.assertEqual(zlib["dockerfile"], constants.WINDOWS_PACKAGE_DOCKERFILE)
+        self.assertEqual(zlib["args"]["ASWF_CONAN_PROFILE"], "vfx2026_windows")
+        self.assertEqual(zlib["args"]["ASWF_PKG_NAME"], "zlib")
+
+    def test_package_imath_windows_uses_vfx_profile(self):
+        self.build_info.target_os = constants.TARGET_OS_WINDOWS
+        b = builder.Builder(
+            self.build_info,
+            groupinfo.GroupInfo(
+                names=["vfx1-1"],
+                versions=["2026"],
+                type_=constants.ImageType.PACKAGE,
+                targets=["imath"],
+            ),
+        )
+        target = b.make_bake_dict(False, False)["target"]["ci-package-imath-2026"]
+        self.assertEqual(target["dockerfile"], constants.WINDOWS_PACKAGE_DOCKERFILE)
+        self.assertEqual(target["args"]["ASWF_CONAN_PROFILE"], "vfx2026_windows")
+        self.assertEqual(target["args"]["ASWF_CONAN_CHANNEL"], "vfx2026")
 
     def test_image_base_2019_dict(self):
         b = builder.Builder(
@@ -507,3 +593,114 @@ class TestBuilderCli(unittest.TestCase):
             f"INFO:aswfdocker.builder:Would run: '{cmd}'\n",
         )
         self.assertEqual(result.exit_code, 0)
+
+    def test_builder_cli_windows_cmake_dry_run(self):
+        runner = CliRunner()
+        result = runner.invoke(
+            aswfdocker.cli,
+            [
+                "build",
+                "--target-os",
+                "windows",
+                "--ci-image-type",
+                "PACKAGE",
+                "--group",
+                "common-1",
+                "--version",
+                "7",
+                "--target",
+                "cmake",
+                "--dry-run",
+            ],
+        )
+        self.assertFalse(result.exception, msg=result.output)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("docker build -f packages/windows/Dockerfile", result.output)
+        self.assertIn("--target ci-conan-package-builder", result.output)
+        self.assertIn("ASWF_CONAN_PROFILE=ci_common7_windows", result.output)
+
+    def test_builder_cli_windows_skips_clang(self):
+        runner = CliRunner()
+        result = runner.invoke(
+            aswfdocker.cli,
+            [
+                "build",
+                "--target-os",
+                "windows",
+                "--ci-image-type",
+                "PACKAGE",
+                "--group",
+                "common-2",
+                "--version",
+                "7-clang21",
+                "--target",
+                "clang",
+                "--dry-run",
+            ],
+        )
+        self.assertFalse(result.exception, msg=result.output)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("Skipping clang on Windows", result.output)
+        self.assertNotIn("docker build", result.output)
+
+    def test_builder_cli_windows_skips_qt(self):
+        runner = CliRunner()
+        result = runner.invoke(
+            aswfdocker.cli,
+            [
+                "build",
+                "--target-os",
+                "windows",
+                "--ci-image-type",
+                "PACKAGE",
+                "--group",
+                "base2-2",
+                "--version",
+                "2026",
+                "--target",
+                "qt",
+                "--dry-run",
+            ],
+        )
+        self.assertFalse(result.exception, msg=result.output)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("Skipping qt on Windows", result.output)
+        self.assertNotIn("docker build", result.output)
+
+    def test_builder_cli_windows_skips_cpython(self):
+        runner = CliRunner()
+        result = runner.invoke(
+            aswfdocker.cli,
+            [
+                "build",
+                "--target-os",
+                "windows",
+                "--ci-image-type",
+                "PACKAGE",
+                "--group",
+                "base1-2",
+                "--version",
+                "2026",
+                "--target",
+                "cpython",
+                "--dry-run",
+            ],
+        )
+        self.assertFalse(result.exception, msg=result.output)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("Skipping cpython on Windows", result.output)
+        self.assertNotIn("docker build", result.output)
+
+    def test_windows_skip_packages_covers_heavy_stack(self):
+        for name in (
+            "clang",
+            "cpython",
+            "qt",
+            "pyside",
+            "openusd",
+            "osl",
+            "openvdb",
+            "moonray",
+            "openrv",
+        ):
+            self.assertIn(name, constants.WINDOWS_SKIP_PACKAGES)

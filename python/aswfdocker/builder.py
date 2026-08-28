@@ -56,11 +56,14 @@ class Builder:
                 tags = list(
                     map(
                         lambda tag: f"{constants.DOCKER_REGISTRY}/{self.build_info.docker_org}"
-                        + f"/ci-baseos-gl-conan:{tag}",
+                        + f"/{constants.conan_docker_target(self.build_info.target_os)}:{tag}",
                         [version, major_version],
                     )
                 )
-                docker_file = "packages/common/Dockerfile"
+                if self.build_info.target_os == constants.TARGET_OS_WINDOWS:
+                    docker_file = constants.WINDOWS_PACKAGE_DOCKERFILE
+                else:
+                    docker_file = "packages/common/Dockerfile"
             else:
                 tags = version_info.get_tags(version, self.build_info.docker_org, image)
                 docker_file = f"{image}/Dockerfile"
@@ -79,8 +82,12 @@ class Builder:
                 # Needed by every Dockerfile's own `conan install` (both IMAGE and
                 # PACKAGE types), so CONAN_HOME lines up with the bind-mounted
                 # packages/conan/settings and its profiles are found.
-                "ASWF_CONAN_HOME": constants.ASWF_CONAN_HOME,
+                "ASWF_CONAN_HOME": constants.conan_home(self.build_info.target_os),
             }
+            if self.group_info.type == constants.ImageType.PACKAGE:
+                args["ASWF_CONAN_PROFILE"] = constants.conan_profile_name(
+                    channel, self.build_info.target_os
+                )
             if self.group_info.type == constants.ImageType.PACKAGE:
                 # params as env var needed for conan build
                 args.update(
@@ -215,6 +222,12 @@ class Builder:
     ):
         major_version = utils.get_major_version(version)
 
+        if self.build_info.target_os == constants.TARGET_OS_WINDOWS:
+            self._build_windows_conan_package(
+                image, major_version, dry_run, bake_jsonfile
+            )
+            return
+
         # buildx bake --set allows us to override settings in the bake file and avoid having
         #   to rewrite it.
         # output=type=cacheonly : no container is produced, we only want the cache containing
@@ -236,6 +249,27 @@ class Builder:
             dry_run=dry_run,
         )
 
+    def _build_windows_conan_package(
+        self,
+        image: str,
+        major_version: str,
+        dry_run: bool,
+        bake_jsonfile: str,
+    ) -> None:
+        """Windows containers do not use buildx bake; issue a plain docker build."""
+        with open(bake_jsonfile, encoding="utf-8") as handle:
+            baked = json.load(handle)
+        target = baked["target"][f"ci-package-{image}-{major_version}"]
+        args = " ".join(
+            f"--build-arg {key}={value}" for key, value in target["args"].items()
+        )
+        tags = " ".join(f"-t {tag}" for tag in target["tags"])
+        cmd = (
+            f"docker build -f {target['dockerfile']} --target ci-conan-package-builder "
+            f"{args} {tags} {target['context']}"
+        )
+        self._run(cmd, dry_run=dry_run)
+
     def build(
         self,
         dry_run: bool = False,
@@ -245,6 +279,15 @@ class Builder:
     ) -> None:
         images_and_versions = []
         for image, version in self.group_info.iter_images_versions(get_image=True):
+            if (
+                self.build_info.target_os == constants.TARGET_OS_WINDOWS
+                and image in constants.WINDOWS_SKIP_PACKAGES
+            ):
+                logger.warning(
+                    "Skipping %s on Windows (not built from source in this effort)",
+                    image,
+                )
+                continue
             images_and_versions.append((image, version))
 
         if not images_and_versions:
@@ -253,6 +296,12 @@ class Builder:
         path = self.make_bake_jsonfile(build_missing, no_remote)
         if path:
             if self.group_info.type == constants.ImageType.IMAGE:
+                if self.build_info.target_os == constants.TARGET_OS_WINDOWS:
+                    logger.warning(
+                        "Windows CI images are not generated from ci-*/Dockerfiles; "
+                        "build PACKAGE targets instead (the ci-windows-conan stage)."
+                    )
+                    return
                 self._run(
                     f"docker buildx bake -f {path} --progress {progress}",
                     dry_run=dry_run,
